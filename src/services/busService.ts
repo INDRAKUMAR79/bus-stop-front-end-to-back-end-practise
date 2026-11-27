@@ -10,11 +10,41 @@ import {
   OperatorCode,
 } from '../types/bus';
 
-/**
- * Deterministic hash helper so any arbitrary 5-digit Singapore bus stop code
- * yields consistent simulated stop metadata and bus services before the live
- * LTA DataMall API is connected.
- */
+interface LtaArrivalInstanceRaw {
+  OriginCode?: string;
+  DestinationCode?: string;
+  EstimatedArrival?: string;
+  Monitored?: number;
+  Latitude?: string;
+  Longitude?: string;
+  VisitNumber?: string | number;
+  Load?: string;
+  Feature?: string;
+  Type?: string;
+}
+
+interface LtaServiceRaw {
+  ServiceNo: string;
+  Operator: string;
+  NextBus?: LtaArrivalInstanceRaw;
+  NextBus2?: LtaArrivalInstanceRaw;
+  NextBus3?: LtaArrivalInstanceRaw;
+}
+
+interface LtaBusArrivalV3Payload {
+  BusStopCode: string;
+  Services: LtaServiceRaw[];
+}
+
+export interface ApiHealthStatus {
+  ok: boolean;
+  service: string;
+  ltaEndpointVersion: string;
+  configured: boolean;
+  refreshIntervalSeconds: number;
+  timestamp: string;
+}
+
 function hashCode(input: string): number {
   let hash = 2166136261;
   for (let i = 0; i < input.length; i++) {
@@ -117,10 +147,6 @@ function buildArrivalInstance(
   };
 }
 
-/**
- * Generates realistic, time-evolving arrival times so repeated refreshes
- * naturally advance buses along their headways.
- */
 function simulateServiceArrivals(stop: BusStop, now: Date): BusServiceArrival[] {
   const nowMs = now.getTime();
   const epochSeconds = Math.floor(nowMs / 1000);
@@ -139,8 +165,6 @@ function simulateServiceArrivals(stop: BusStop, now: Date): BusServiceArrival[] 
 
     const secondMin = firstMin + gap2;
     const thirdMin = secondMin + gap3;
-
-    // Occasionally simulate a last-bus / unavailable 3rd bus on late-night or low-freq routes
     const hasThird = (seed + idx) % 9 !== 0;
 
     return {
@@ -179,13 +203,100 @@ function simulateServiceArrivals(stop: BusStop, now: Date): BusServiceArrival[] 
           )
         : null,
     };
-  }).sort((a, b) => {
-    // Natural numeric sort for Singapore bus service numbers (e.g. 7, 14, 36, 175, 972M)
-    const numA = parseInt(a.ServiceNo, 10);
-    const numB = parseInt(b.ServiceNo, 10);
-    if (numA !== numB) return numA - numB;
-    return a.ServiceNo.localeCompare(b.ServiceNo);
-  });
+  }).sort(sortServiceArrivals);
+}
+
+function sortServiceArrivals(a: BusServiceArrival, b: BusServiceArrival): number {
+  const numA = parseInt(a.ServiceNo, 10);
+  const numB = parseInt(b.ServiceNo, 10);
+  if (!Number.isNaN(numA) && !Number.isNaN(numB) && numA !== numB) {
+    return numA - numB;
+  }
+  return a.ServiceNo.localeCompare(b.ServiceNo);
+}
+
+function normalizeOperator(op?: string): OperatorCode {
+  if (op === 'SMRT' || op === 'TTS' || op === 'GAS' || op === 'SBST') {
+    return op;
+  }
+  return 'SBST';
+}
+
+function normalizeLoad(load?: string): BusLoadCode {
+  if (load === 'SDA' || load === 'LSD' || load === 'SEA') {
+    return load;
+  }
+  return 'SEA';
+}
+
+function normalizeType(type?: string): BusTypeCode {
+  if (type === 'DD' || type === 'BD' || type === 'SD') {
+    return type;
+  }
+  return 'SD';
+}
+
+function resolveDestinationLabel(destinationCode?: string, fallback?: string): string {
+  if (fallback) return fallback;
+  if (destinationCode) {
+    const knownDestStop = SINGAPORE_BUS_STOPS.find((s) => s.BusStopCode === destinationCode);
+    if (knownDestStop) return knownDestStop.Description;
+    return `Stop ${destinationCode}`;
+  }
+  return 'Terminal';
+}
+
+function normalizeLtaInstance(
+  raw: LtaArrivalInstanceRaw | undefined,
+  knownDestination?: string
+): BusArrivalInstance | null {
+  if (!raw || !raw.EstimatedArrival) {
+    return null;
+  }
+
+  return {
+    OriginCode: raw.OriginCode ?? '',
+    DestinationCode: raw.DestinationCode ?? '',
+    DestinationName: resolveDestinationLabel(raw.DestinationCode, knownDestination),
+    EstimatedArrival: raw.EstimatedArrival,
+    Load: normalizeLoad(raw.Load),
+    Feature: raw.Feature === 'WAB' ? 'WAB' : '',
+    Type: normalizeType(raw.Type),
+    VisitNumber: Number(raw.VisitNumber) || 1,
+  };
+}
+
+function normalizeLtaPayload(payload: LtaBusArrivalV3Payload): BusArrivalResponse {
+  const matched = SINGAPORE_BUS_STOPS.find((s) => s.BusStopCode === payload.BusStopCode);
+  const firstDigit = payload.BusStopCode[0] || '0';
+  const regionFallback = REGION_BY_PREFIX[firstDigit]?.region ?? 'Central';
+
+  const services: BusServiceArrival[] = (payload.Services ?? [])
+    .map((svc) => {
+      const knownSvc = matched?.Services.find((s) => s.ServiceNo === svc.ServiceNo);
+      const nextBus = normalizeLtaInstance(svc.NextBus, knownSvc?.Destination);
+      if (!nextBus) return null;
+
+      return {
+        ServiceNo: svc.ServiceNo,
+        Operator: normalizeOperator(svc.Operator),
+        NextBus: nextBus,
+        NextBus2: normalizeLtaInstance(svc.NextBus2, knownSvc?.Destination),
+        NextBus3: normalizeLtaInstance(svc.NextBus3, knownSvc?.Destination),
+      };
+    })
+    .filter((item): item is BusServiceArrival => item !== null)
+    .sort(sortServiceArrivals);
+
+  return {
+    BusStopCode: payload.BusStopCode,
+    RoadName: matched?.RoadName ?? 'Singapore Bus Network',
+    Description: matched?.Description ?? `Bus Stop ${payload.BusStopCode}`,
+    Region: matched?.Region ?? regionFallback,
+    Services: services,
+    FetchedAt: new Date().toISOString(),
+    DataSource: 'lta-v3',
+  };
 }
 
 export function getAllBusStops(): BusStop[] {
@@ -214,35 +325,85 @@ export function isValidBusStopCode(code: string): boolean {
   return /^\d{5}$/.test(code.trim());
 }
 
-/**
- * Primary arrival data fetcher.
- *
- * Future API integration point:
- * Replace the simulated response below with a backend proxy call:
- *   const res = await fetch(`/api/bus-arrival?BusStopCode=${encodeURIComponent(code)}`);
- *   return res.json();
- */
-export async function fetchBusArrivals(busStopCode: string): Promise<BusArrivalResponse> {
+export async function fetchApiHealth(): Promise<ApiHealthStatus | null> {
+  try {
+    const res = await fetch('/api/health');
+    if (!res.ok) return null;
+    return (await res.json()) as ApiHealthStatus;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchBusArrivals(
+  busStopCode: string,
+  serviceNo?: string
+): Promise<BusArrivalResponse> {
   const cleanCode = busStopCode.trim();
+  const cleanService = serviceNo?.trim();
 
   if (!isValidBusStopCode(cleanCode)) {
-    throw new Error('Bus stop code must be exactly 5 digits (e.g. 09048).');
+    throw new Error('Bus stop code must be exactly 5 digits (e.g. 04121).');
   }
 
-  // Brief realistic network latency so loading states and transitions feel natural
-  await new Promise((resolve) => setTimeout(resolve, 180));
+  const params = new URLSearchParams({ BusStopCode: cleanCode });
+  if (cleanService) {
+    params.set('ServiceNo', cleanService);
+  }
 
+  try {
+    const res = await fetch(`/api/busarrival?${params.toString()}`);
+
+    if (res.ok) {
+      const payload = (await res.json()) as LtaBusArrivalV3Payload;
+      return normalizeLtaPayload(payload);
+    }
+
+    const errBody = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
+
+    if (res.status === 503 && errBody?.code === 'MISSING_API_KEY') {
+      return buildPreviewResponse(
+        cleanCode,
+        cleanService,
+        'LTA_ACCOUNT_KEY is not configured on the server yet — showing preview schedule.'
+      );
+    }
+
+    throw new Error(errBody?.error || `Arrival request failed (${res.status}).`);
+  } catch (err) {
+    if (err instanceof TypeError) {
+      return buildPreviewResponse(
+        cleanCode,
+        cleanService,
+        'Server endpoint unavailable — showing preview schedule.'
+      );
+    }
+    throw err;
+  }
+}
+
+function buildPreviewResponse(
+  cleanCode: string,
+  cleanService: string | undefined,
+  notice: string
+): BusArrivalResponse {
   const matched = SINGAPORE_BUS_STOPS.find((stop) => stop.BusStopCode === cleanCode);
   const stop = matched ?? createPreviewStop(cleanCode);
   const now = new Date();
+  let services = simulateServiceArrivals(stop, now);
+  if (cleanService) {
+    services = services.filter((s) => s.ServiceNo.toLowerCase() === cleanService.toLowerCase());
+  }
 
   return {
     BusStopCode: stop.BusStopCode,
     RoadName: stop.RoadName,
     Description: stop.Description,
     Region: stop.Region,
-    Services: simulateServiceArrivals(stop, now),
+    Services: services,
     FetchedAt: now.toISOString(),
+    DataSource: 'preview',
+    Notice: notice,
     IsPreviewGenerated: !matched,
   };
 }

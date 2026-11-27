@@ -66,6 +66,8 @@ export interface BusArrivalResponse {
   Region: BusRegion;
   Services: BusServiceArrival[];
   FetchedAt: string;
+  DataSource: 'lta-v3' | 'preview';
+  Notice?: string;
   IsPreviewGenerated?: boolean;
 }
 

@@ -90,7 +90,7 @@ export default function App() {
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
-  const [secondsUntilRefresh, setSecondsUntilRefresh] = useState<number>(30);
+  const [secondsUntilRefresh, setSecondsUntilRefresh] = useState<number>(20);
 
   // Sync favorites, recents, and active code to localStorage
   useEffect(() => {
@@ -124,7 +124,7 @@ export default function App() {
       const response = await fetchBusArrivals(busStopCode);
       setArrivalData(response);
       setNowMs(Date.now());
-      setSecondsUntilRefresh(30);
+      setSecondsUntilRefresh(20);
 
       setRecentStops((prev) => {
         const filtered = prev.filter((item) => item.BusStopCode !== response.BusStopCode);
@@ -157,7 +157,7 @@ export default function App() {
         setSecondsUntilRefresh((prev) => {
           if (prev <= 1) {
             loadStop(activeCode);
-            return 30;
+            return 20;
           }
           return prev - 1;
         });

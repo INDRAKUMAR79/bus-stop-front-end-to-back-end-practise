@@ -217,13 +217,22 @@ export function ArrivalBoard({
               <span className="font-medium text-slate-700">{data.RoadName}</span>
               <span aria-hidden="true">·</span>
               <span>{data.Region}</span>
-              {data.IsPreviewGenerated && (
+              {data.DataSource === 'lta-v3' ? (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="text-amber-700 font-medium">
-                    Preview schedule for unlisted stop code
+                  <span className="text-emerald-700 font-semibold">
+                    Live LTA DataMall v3
                   </span>
                 </>
+              ) : (
+                data.Notice && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-amber-700 font-medium">
+                      {data.Notice}
+                    </span>
+                  </>
+                )
               )}
             </div>
 
@@ -476,7 +485,9 @@ export function ArrivalBoard({
           </span>
         </div>
         <span className="text-[11px] text-slate-400">
-          Simulated arrival feed · Ready for LTA DataMall BusArrival v2
+          {data.DataSource === 'lta-v3'
+            ? 'LTA DataMall BusArrival v3 · 20s refresh'
+            : 'Preview feed · Add LTA_ACCOUNT_KEY on server for live LTA DataMall v3'}
         </span>
       </div>
     </section>

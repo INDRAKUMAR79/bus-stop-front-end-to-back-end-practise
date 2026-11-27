@@ -2,6 +2,24 @@ import { BusStop } from '../types/bus';
 
 export const SINGAPORE_BUS_STOPS: BusStop[] = [
   {
+    BusStopCode: '04121',
+    RoadName: 'Nth Bridge Rd',
+    Description: 'Opp High St Ctr',
+    Region: 'Central',
+    Services: [
+      { ServiceNo: '32', Operator: 'SBST', Destination: 'Bedok Int', BaseFrequencyMin: 11, TypicalType: 'SD' },
+      { ServiceNo: '51', Operator: 'SBST', Destination: 'Hougang Ctrl Int', BaseFrequencyMin: 8, TypicalType: 'DD' },
+      { ServiceNo: '61', Operator: 'SMRT', Destination: 'Eunos Int', BaseFrequencyMin: 8, TypicalType: 'BD' },
+      { ServiceNo: '63', Operator: 'SBST', Destination: 'Eunos Int', BaseFrequencyMin: 10, TypicalType: 'SD' },
+      { ServiceNo: '80', Operator: 'SBST', Destination: 'Sengkang Int', BaseFrequencyMin: 9, TypicalType: 'DD' },
+      { ServiceNo: '124', Operator: 'SBST', Destination: 'St. Michael Ter', BaseFrequencyMin: 12, TypicalType: 'SD' },
+      { ServiceNo: '145', Operator: 'SBST', Destination: 'Toa Payoh Int', BaseFrequencyMin: 9, TypicalType: 'DD' },
+      { ServiceNo: '166', Operator: 'SBST', Destination: 'Ang Mo Kio Int', BaseFrequencyMin: 10, TypicalType: 'SD' },
+      { ServiceNo: '174', Operator: 'SBST', Destination: 'New Bridge Rd Ter', BaseFrequencyMin: 9, TypicalType: 'DD' },
+      { ServiceNo: '197', Operator: 'SBST', Destination: 'Bedok Int', BaseFrequencyMin: 8, TypicalType: 'DD' },
+    ],
+  },
+  {
     BusStopCode: '09048',
     RoadName: 'Orchard Rd',
     Description: 'Orchard Stn / Tang Plaza',
